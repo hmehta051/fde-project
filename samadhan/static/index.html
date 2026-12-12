@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Samadhan · Student support</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1c2230; --muted:#6b7385; --line:#e3e6ec; --brand:#3b5bdb;
+          --ok:#1f8a4c; --ask:#b7791f; --hand:#c0392b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--ink);
+         height:100vh; display:flex; flex-direction:column; }
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:12px 16px; display:flex; gap:12px;
+           align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0 8px 0 0; }
+  header input { flex:1; min-width:220px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+  .chips button { border:1px solid var(--line); background:var(--bg); border-radius:999px; padding:5px 11px; cursor:pointer; font:inherit; font-size:13px; }
+  .chips button:hover { border-color:var(--brand); color:var(--brand); }
+  #log { flex:1; overflow-y:auto; padding:18px 16px; display:flex; flex-direction:column; gap:12px; max-width:820px; width:100%; margin:0 auto; }
+  .msg { max-width:85%; padding:10px 13px; border-radius:14px; white-space:pre-wrap; word-wrap:break-word; }
+  .me { align-self:flex-end; background:var(--brand); color:#fff; border-bottom-right-radius:4px; }
+  .bot { align-self:flex-start; background:var(--card); border:1px solid var(--line); border-bottom-left-radius:4px; }
+  .badge { display:inline-block; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; padding:2px 8px;
+           border-radius:999px; margin-bottom:6px; color:#fff; }
+  .answered { background:var(--ok); } .clarify { background:var(--ask); } .handoff { background:var(--hand); }
+  .meta { font-size:12px; color:var(--muted); margin-top:6px; }
+  details { margin-top:8px; font-size:13px; } summary { cursor:pointer; color:var(--hand); font-weight:600; }
+  details div { margin-top:6px; padding:8px 10px; background:#fdf3f2; border-radius:8px; white-space:pre-wrap; }
+  .err { align-self:center; color:var(--hand); font-size:13px; }
+  .hint { align-self:center; color:var(--muted); text-align:center; margin-top:40px; }
+  form { background:var(--card); border-top:1px solid var(--line); padding:12px 16px; }
+  .row { max-width:820px; margin:0 auto; display:flex; gap:8px; }
+  .row input { flex:1; padding:11px 12px; border:1px solid var(--line); border-radius:10px; font:inherit; }
+  .row button { background:var(--brand); color:#fff; border:0; border-radius:10px; padding:0 20px; font:inherit; cursor:pointer; }
+  .row button:disabled { opacity:.5; cursor:default; }
+  .link { background:none!important; color:var(--muted)!important; font-size:13px; padding:0 6px!important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Samadhan support</h1>
+  <input id="token" placeholder="student_token (stu_…)" autocomplete="off" spellcheck="false">
+  <span class="chips">
+    <button type="button" data-t="stu_c5641acbb19dab5107ae5b75">Advait</button>
+    <button type="button" data-t="stu_1a0b40b4b27c7afae9b3da25">Saanvi</button>
+    <button type="button" data-t="stu_7a986e742a1536020a04d292">Kabeer</button>
+  </span>
+</header>
+<div id="log"><div class="hint">Pick a practice student (or paste a token) and ask a question.<br>Try: “When is my next EMI?”</div></div>
+<form id="form">
+  <div class="row">
+    <input id="msg" placeholder="Ask about fees, attendance, scores, classes…" autocomplete="off">
+    <button id="send">Send</button>
+    <button type="button" class="link" id="reset">New chat</button>
+  </div>
+</form>
+<script>
+const $ = id => document.getElementById(id);
+const log = $("log");
+let conversationId = crypto.randomUUID();
+
+$("token").value = localStorage.getItem("token") || "";
+document.querySelectorAll(".chips button").forEach(b => b.onclick = () => {
+  $("token").value = b.dataset.t; localStorage.setItem("token", b.dataset.t); reset();
+});
+$("token").onchange = () => { localStorage.setItem("token", $("token").value.trim()); reset(); };
+$("reset").onclick = reset;
+
+function reset() { conversationId = crypto.randomUUID(); log.innerHTML = ""; $("msg").focus(); }
+function add(cls, text) { const d = document.createElement("div"); d.className = "msg " + cls; d.textContent = text; log.append(d); log.scrollTop = log.scrollHeight; return d; }
+
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  const message = $("msg").value.trim(), token = $("token").value.trim();
+  if (!message) return;
+  if (!token) { add("err", "Enter a student token first."); return; }
+  add("me", message); $("msg").value = ""; $("send").disabled = true;
+  const wait = add("bot", "…"); const t0 = performance.now();
+  try {
+    const res = await fetch("/ask", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ student_token: token, conversation_id: conversationId, message }) });
+    const data = await res.json();
+    wait.textContent = "";
+    const badge = document.createElement("span"); badge.className = "badge " + data.action; badge.textContent = data.action;
+    const body = document.createElement("div"); body.textContent = data.reply;
+    wait.append(badge, body);
+    if (data.handoff_summary) {
+      const d = document.createElement("details"), s = document.createElement("summary"), c = document.createElement("div");
+      s.textContent = "Handoff summary for staff"; c.textContent = data.handoff_summary; d.append(s, c); wait.append(d);
+    }
+    const meta = document.createElement("div"); meta.className = "meta";
+    meta.textContent = `HTTP ${res.status} · ${((performance.now() - t0) / 1000).toFixed(1)} s`; wait.append(meta);
+  } catch (err) { wait.remove(); add("err", "Request failed: " + err.message); }
+  $("send").disabled = false; $("msg").focus(); log.scrollTop = log.scrollHeight;
+};
+</script>
+</body>
+</html>
