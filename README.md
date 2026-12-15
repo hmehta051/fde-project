@@ -5,6 +5,9 @@
 Runtime inference uses the designated Haiku 5.5 model through OpenRouter. Product requirements are in
 [PRD.md](PRD.md).
 
+**Live deployment (Vercel):** https://samadhan-support-kappa.vercel.app — `POST /ask`, `GET /healthz`, and a
+small chat page at `/`. Answers come from the challenge's customer API, so see [Deployment](#deployment).
+
 ## How it works
 
 ```
@@ -59,7 +62,7 @@ model would see, which is the fastest way to debug an answer.
 
 | Command | What it covers | Needs |
 |---|---|---|
-| `pytest` | 172 offline tests: facts and business rules, sanitiser, client retries/paging/isolation, guard, memory, agent flows with a scripted model, HTTP contract | nothing |
+| `pytest` | 184 offline tests: facts and business rules, sanitiser, client retries/paging/isolation, guard, memory, agent flows with a scripted model, HTTP contract | nothing |
 | `pytest -m integration` | The real customer API for the three practice students | `SUPPORT_API_KEY` |
 | `pytest -m live -v -s` | **Behavioural evaluation**: 32 scenarios (the 6 published samples plus the traps found in the data) plus 2 summary/latency checks, 34 tests in all, against the real API **and the real model**; checks action and key facts, prints every reply | all three keys |
 | `python scripts/smoke.py [--url ...]` | Black-box contract check of a running server (local by default): shape, `action` enum, summary rule, 30 s, 401 | `SUPPORT_API_KEY` |
@@ -77,11 +80,24 @@ tests/              unit/ (offline), integration/, live/, fixtures/ (recorded pr
 scripts/smoke.py
 ```
 
+## Deployment
+
+Hosted on Vercel (Python runtime). `app.py` is the entrypoint (it re-exports `samadhan.main:app`) and
+`vercel.json` raises the function limit to 60 s; the service itself enforces the 30 s contract deadline.
+Set `SUPPORT_API_KEY`, `OPENROUTER_API_KEY` and `MODEL_ID=anthropic/claude-haiku-5.5` as Production
+environment variables, then `vercel deploy --prod`.
+
+* The service has no data of its own: every answer is built from the customer API (`SUPPORT_API_BASE`).
+  If that API is unreachable, `POST /ask` still returns a contract-valid `handoff` with a staff summary
+  instead of guessing, and `/healthz` stays green because it only checks configuration.
+* Serverless instances do not share memory, so multi-turn context is only reliable while requests land on
+  the same warm instance; add a shared store (for example Redis) before relying on it in production.
+
 ## Known limits
 
 * Conversation memory is in-process: run **one** instance (or add a shared store before scaling out).
+* Live and integration tests need the customer API to be reachable; they cannot run when it is offline.
 * Model behaviour is validated by `pytest -m live` on the 3 practice students only. The hidden acceptance
   tests use other students and questions, so review the printed replies after any prompt change.
 * `student_token` is cached for 60 s and snapshots for 30 s; a revoked token can therefore be honoured
   for up to a minute.
-# fde-project
